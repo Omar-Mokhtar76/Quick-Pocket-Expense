@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "723376104454",
+    "project_id": "quick-pocket-expense",
+    "storage_bucket": "quick-pocket-expense.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:723376104454:android:b88adc82893bb06616cf87",
+        "android_client_info": {
+          "package_name": "com.quickpocket.quick_pocket_expense"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAAj1oyd_A2dGJo-rHy7kYl70XdHMXeB7o"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

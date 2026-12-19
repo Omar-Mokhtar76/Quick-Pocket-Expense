@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.png binary
+*.ttf binary
+# Preserve byte-exact client files used by the local integrity checks.
+firebase.json -text
+android/app/google-services.json -text
+lib/firebase_options.dart -text
