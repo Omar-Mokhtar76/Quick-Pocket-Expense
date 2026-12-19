@@ -1,47 +1,64 @@
 # Quick Pocket Expense implementation report
 
-## Scope
+Quick Pocket Expense tracks expenses in Egyptian pounds on Android and Web. Users can set a monthly budget, manage categories, search and edit expenses, and review spending by category or date range. The interface supports light and dark themes, English and Arabic, and right-to-left navigation.
 
-The starter counter was replaced with a Flutter expense tracker. The interface uses purple gradients, a wallet illustration, Poppins, a five-item navigation bar, a gallery-editable profile picture with a default silhouette, category icons and charts. English and Arabic support includes RTL navigation. Language and theme preferences persist locally. There are no bank connections, income records, AI suggestions or voice features.
+See the [setup and usage guide](../README.md) and [screenshot index](screenshots/README.md).
 
-| Files | Changes |
+## Application structure
+
+| Component | Responsibility |
 | --- | --- |
-| lib/main.dart, lib/firebase_options.dart | Firebase initialization, verified-user routing, locale and theme selection, Web registration |
-| lib/core/ui.dart, assets/ | Reusable panels, actions, typography, shared preferences, Poppins and the OFL license |
-| lib/data/model.dart, lib/data/store.dart | Piastre arithmetic, date intervals, expense grouping, user-scoped snapshots, profile creation and merge writes |
-| lib/features/auth.dart | Onboarding, registration, verification and resend, login, remember setting and password reset |
-| lib/features/home.dart | Dashboard, navigation, monthly limit, warning thresholds, profile, settings, notifications, custom categories and sign out |
-| lib/features/expenses.dart, lib/features/reports.dart | Expense validation, history, search, filtering, deletion, date ranges, donut and trend charts |
-| android/app/build.gradle.kts, android/app/src/main/AndroidManifest.xml, android/gradle.properties | API 24 minimum, JVM target 17 retained, network permission, app label and build resource limits |
-| web/index.html | Browser startup |
-| pubspec.yaml, pubspec.lock | Added flutter_localizations, intl and shared_preferences. Retained the three Firebase dependencies |
-| test/widget_test.dart, test/screens_test.dart | Arithmetic and widget checks |
-| test/capture.dart, test/sample.dart | Android screen capture entry point and isolated fixture |
-| README.md, docs/ | Usage, test evidence and implementation notes |
+| [Startup](../lib/main.dart) and [authentication](../lib/features/auth.dart) | Initialize Firebase, handle registration and password resets, and require email verification before opening Home. |
+| [Shared UI](../lib/core/ui.dart) | Provide reusable controls, typography, language and theme preferences. |
+| [Expense model](../lib/data/model.dart) and [Firestore store](../lib/data/store.dart) | Calculate amounts in integer piastres, group records by date and stream account-specific data. |
+| [Home](../lib/features/home.dart) | Show the dashboard, monthly budget, warnings, notifications, custom categories, profile and settings. |
+| [Expenses](../lib/features/expenses.dart) | Validate entries, edit and delete records, and combine search with category filters. |
+| [Reports](../lib/features/reports.dart) | Show category totals and a six-month trend for the selected reporting period. |
 
-## Firebase
+## Profile pictures
 
-The existing project is quick-pocket-expense. The Firebase CLI reported no registered Web app. A Web app was registered in that same project, and the CLI's client settings were added to the existing platform switch. Android retains the original Google Services file and com.quickpocket.quick_pocket_expense ID. No deployed rules were modified. No test expenses were added to production.
+The [avatar editor](../lib/features/avatar.dart) uses `image_picker` to select a gallery image and `image` to process it. The camera button stays visible on the profile avatar. Users can preview a replacement or removal before saving. Cancelling leaves the saved picture unchanged.
 
-The UI requires email verification before opening Home. Firestore paths use the signed-in UID. Server authorization depends on the deployed rules, which were not verified. No local rules file was present.
+The editor corrects image orientation, crops a square, and encodes a JPEG up to 256 × 256 pixels. It checks the 100,000-byte limit before Base64 encoding. Only the processed picture is sent to Firestore. Invalid selections and unconfirmed saves display an error.
+
+## Firebase and account isolation
+
+Android and Web use the existing [Firebase client configuration](../lib/firebase_options.dart). The store addresses the signed-in user's document at `users/{uid}`. Saving a picture updates only `avatarBase64`. Removing it deletes that field and restores the default silhouette. Accounts without a picture use the same default.
+
+The dashboard and profile read the same Firestore snapshot stream. This allows the picture to follow the account across sessions and devices without Firebase Storage. Server-side access control depends on the deployed Firestore rules.
 
 ## Verification
 
-- Flutter 3.47.7, Dart 3.13.5. [Dependency resolution](pub.log) and [formatting](format.log) completed.
-- [Static analysis](verified-analysis.log) found no issues.
-- [All six tests](verified-tests.log) passed. Unit tests cover currency parsing including Arabic numerals, invalid precision, zero limit, budget boundaries, date rollover, category totals and record conversion. Widget tests cover registration field validation, dashboard and budget figures, history search, report navigation, theme, RTL, decimal input, read and clear actions, deletion confirmation and streamed list changes. Tests used an isolated data source.
-- [Web build](web.log) succeeded. Edge rendered the release bundle locally. Tree shaking reported a Cupertino font reference. The app uses Material icons.
-- [Android debug build](apk.log) succeeded using the permanent Windows user variable `GRADLE_USER_HOME=D:\GradleCache`. The original Gradle cache on C was left in place. Open a new shell or restart an already running IDE to inherit the setting. Temporary files were redirected only for the build sessions. Gradle printed a Java native access warning. No JVM target change was made.
-- The Firebase-enabled APK is [build/QuickPocketExpense-debug.apk](../build/QuickPocketExpense-debug.apk). The isolated test target is excluded from this deliverable.
-- Both copies of the final APK retained SHA-256 `F62B4E94A0E431C103FBBA5D7B5D7DA60AAC9F67227BEF9E309C63FA46DA7A5E` before and after the isolated build. The final APK was not installed or launch-tested during capture.
-- [Isolated capture APK](../build/QuickPocketExpense-capture.apk) was built in a separate project copy under build/capture-project with the .capture package suffix and without the Google Services plugin. Its SHA-256 is `43939EEF194D8B22BCAD5C9A54AE3223C9DA16DB5DE7D73C8FC20C04718E438F`. The hardened build omits Firebase dependencies, INTERNET and ACCESS_NETWORK_STATE. It has not been installed or run. See [offline verification](offline-capture.md).
-- ADB initially showed no devices. After checking for duplicates, the existing Pixel_8 AVD was started with approval. An earlier capture build installed and its launch was requested on emulator-5554. The emulator disconnected before any Android screenshot was exported. A further restart was declined. [Capture helper](../tool/capture-pixel.ps1) checks the serial, AVD name, boot state and isolated APK hash before installation.
+The December 17, 2026 run passed **14 of 14 automated tests**. Flutter analysis found no issues. The Android debug and Web builds succeeded. The tests used isolated fixtures and in-memory account documents.
 
-## Remaining checks before release
+### [Profile picture tests](../test/avatar_test.dart) — 3 passed
 
-1. Use dedicated accounts and controlled mailboxes to check verification delivery and resend, sign-in, forgotten password, remembered sessions and logout. The tests did not send real emails.
-2. Check that the deployed Firestore rules allow only the verified owner to read and write both profile and expense paths. Verify isolation between two accounts, real-time sync on a second device, category persistence, profile edits and offline recovery.
-3. Confirm language, theme and notification flags after a full restart. Check custom ranges, month rollover and warning transitions with real test records.
-4. Confirm the Web deployment domain and email templates in Firebase Authentication. No Web publishing or production signing was performed.
+1. Enforce square JPEG dimensions and the byte limit, and reject invalid image data.
+2. Preview and save a photo, reopen the account, switch accounts, replace the photo and remove it.
+3. Handle cancellation, invalid selection and a failed save while keeping the editor usable.
 
-See the [screenshot index](screenshots/README.md).
+### [Expense and account tests](../test/final_test.dart) — 5 passed
+
+4. Stop the trend at the selected end date across a year boundary.
+5. Create and edit one expense, then update the streamed total and budget warning.
+6. Combine category and search filters and reset the category with All.
+7. Close an open editor and clear account-specific alerts when the account changes.
+8. Render the dashboard and reports in Arabic dark mode on a narrow screen.
+
+### [Screen tests](../test/screens_test.dart) — 4 passed
+
+9. Exercise onboarding, login and registration validation.
+10. Navigate the dashboard, history, reports and preferences with right-to-left support.
+11. Reject a zero amount and preserve piastre precision when saving.
+12. Read and clear notifications, confirm deletion and receive updated records.
+
+### [Calculation tests](../test/widget_test.dart) — 2 passed
+
+13. Check piastre arithmetic and budget limits.
+14. Check month rollover and expense grouping.
+
+## Manual checks before release
+
+- Exercise the native Android gallery and Web file picker. Verify photo persistence after restarting, signing out and signing back in, and synchronization on a second device.
+- Use dedicated accounts to verify email delivery, password reset, session preferences and server-enforced isolation of profiles and expenses.
+- Check offline recovery, budget warnings and saved preferences on real devices. Confirm the Web deployment domain and authentication email templates before release.
