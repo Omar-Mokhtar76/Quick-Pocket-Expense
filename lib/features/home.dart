@@ -10,6 +10,9 @@ import '../data/store.dart';
 import 'expenses.dart';
 import 'reports.dart';
 import 'avatar.dart';
+import 'device.dart';
+import 'tracking.dart';
+import '../data/entry_tools.dart';
 
 class Home extends StatefulWidget {
   final Store store;
@@ -75,6 +78,86 @@ class _HomeState extends State<Home> {
     }
   }
 
+  String? scheduled;
+  int? previousLevel;
+  late String warningId;
+  void syncAlerts(DateTime week) {
+    final next = DateTime(week.year, week.month, week.day + 7);
+    final total = rows.during(week, next).total;
+    final signature = '$week/$total/$ar/$enabled';
+    if (signature != scheduled) {
+      scheduled = signature;
+      if (enabled) {
+        unawaited(
+          alertCall('schedule', {
+            'when': next.millisecondsSinceEpoch,
+            'body':
+                '${t("Weekly spending", "الإنفاق الأسبوعي")} · ${money(total)}',
+          }),
+        );
+      } else {
+        unawaited(alertCall('clear'));
+      }
+    }
+    if (enabled && previousLevel != null && level > previousLevel!) {
+      final id = warningId;
+      unawaited(sendOnce(id, warningLabel));
+    }
+    previousLevel = level;
+  }
+
+  Future<void> sendOnce(String id, String body) async {
+    final key = keyFor('system-$id');
+    if (!mounted || !enabled || prefs.getBool(key) == true) return;
+    if (!await systemAllowed() ||
+        !mounted ||
+        !enabled ||
+        id != warningId ||
+        prefs.getBool(key) == true) {
+      return;
+    }
+    await prefs.setBool(key, true);
+    if (mounted && enabled) await alertCall('show', {'id': id, 'body': body});
+  }
+
+  Future<void> notifySaved() async {
+    if (prefs.getBool(keyFor('askedAlerts')) != true) {
+      await prefs.setBool(keyFor('askedAlerts'), true);
+      if (mounted && enabled) await requestAlerts();
+    }
+    if (!mounted || !enabled) return;
+    await alertCall('show', {
+      'id': 'expense',
+      'body': t('Expense added successfully', 'تمت إضافة المصروف بنجاح'),
+    });
+    if (mounted && level > 0) {
+      await sendOnce(warningId, warningLabel);
+    }
+  }
+
+  Future<void> requestAlerts() async {
+    final allowed = await allowAlerts(context);
+    if (!mounted) return;
+    if (!allowed) {
+      tell(
+        context,
+        t(
+          'Android alerts are off. Check app notification settings.',
+          'إشعارات أندرويد متوقفة. راجع إعدادات التطبيق.',
+        ),
+      );
+    }
+    setState(() => scheduled = null);
+  }
+
+  Future<void> tracking() async {
+    final draft = await Navigator.push<Draft>(
+      context,
+      MaterialPageRoute(builder: (_) => Tracking(db.uid)),
+    );
+    if (draft != null && mounted) await openExpense(null, draft);
+  }
+
   void derive(Data data, List<Expense> all) {
     user = data;
     rows = all;
@@ -89,10 +172,12 @@ class _HomeState extends State<Home> {
     spent = current.total;
     limit = cents(data['monthlyBudget'] ?? 0);
     level = warning(spent, limit);
+    warningId = budgetKey(now, level);
     final week = monday(now);
+    syncAlerts(week);
     messages = enabled
         ? {
-            if (level > 0) 'budget-${month(now)}-$level': warningLabel,
+            if (level > 0) warningId: warningLabel,
             'week-$week':
                 '${t('This week so far', 'هذا الأسبوع حتى الآن')} · ${money(rows.during(week, DateTime(week.year, week.month, week.day + 7)).total)}',
             for (final e in rows)
@@ -103,12 +188,9 @@ class _HomeState extends State<Home> {
     messages.removeWhere((k, _) => prefs.getInt(keyFor(k)) == 2);
   }
 
-  String get warningLabel => level == 1
-      ? t('Budget almost reached', 'اقتربت من حد الميزانية')
-      : t('Budget reached or exceeded', 'بلغت حد الميزانية أو تجاوزته');
+  String get warningLabel => budgetMessage(spent, limit);
   Future<void> add() => openExpense();
-  Future<void> openExpense([Expense? original]) async {
-    late final expenseId = original?.id ?? db.nextId();
+  Future<void> openExpense([Expense? original, Draft? imported]) async {
     final options = {
       ...categories,
       if (original != null) original.category,
@@ -116,44 +198,60 @@ class _HomeState extends State<Home> {
     final saved = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
-        builder: (_) => Entry(options, (
-          title,
-          amount,
-          category,
-          date,
-          notes,
-        ) async {
-          if (!mounted) throw StateError('Session ended');
-          final expense = Expense(
-            expenseId,
-            title,
-            amount,
-            category,
-            date,
-            notes,
-          );
-          if (original != null) {
-            await db.revise(expense);
-            return;
-          }
-          await db.add(expense);
-          if (enabled) {
-            // Local notification storage must not cause a second submission.
-            try {
-              await prefs.setBool(keyFor('added-$expenseId'), true);
-            } catch (_) {
-              if (mounted) {
-                tell(
-                  context,
-                  t('Notification unavailable', 'تعذر عرض الإشعار'),
-                );
+        builder: (_) => Entry(
+          options,
+          (title, amount, category, date, notes) async {
+            if (!mounted) throw StateError('Session ended');
+            final expenseId =
+                original?.id ??
+                (imported == null
+                    ? db.nextId()
+                    : importId(title, amount, date));
+            final expense = Expense(
+              expenseId,
+              title,
+              amount,
+              category,
+              date,
+              notes,
+            );
+            if (original != null) {
+              await db.revise(expense);
+              return;
+            }
+            if (imported != null) {
+              if (rows.any(
+                (e) => importId(e.title, e.amount, e.date) == expenseId,
+              )) {
+                throw const DuplicateImport();
+              }
+              await db.importExpense(expense);
+            } else {
+              await db.add(expense);
+            }
+            if (mounted && enabled) {
+              // Local notification storage must not cause a second submission.
+              try {
+                await prefs.setBool(keyFor('added-$expenseId'), true);
+              } catch (_) {
+                if (mounted) {
+                  tell(
+                    context,
+                    t('Notification unavailable', 'تعذر عرض الإشعار'),
+                  );
+                }
               }
             }
-          }
-        }, original: original),
+          },
+          original: original,
+          imported: imported,
+        ),
       ),
     );
     if (saved == true && mounted) {
+      if (original == null && enabled && androidDevice) {
+        unawaited(notifySaved());
+      }
       setState(() {});
       tell(
         context,
@@ -237,11 +335,16 @@ class _HomeState extends State<Home> {
         title(money(limit), 23),
         LinearProgressIndicator(
           value: limit > 0 ? (spent / limit).clamp(0, 1) : 0,
+          color: level >= 2
+              ? Theme.of(context).colorScheme.error
+              : level == 1
+              ? Colors.orange.shade700
+              : null,
           minHeight: 9,
           borderRadius: BorderRadius.circular(12),
         ),
         Text(
-          '${money(spent)} ${t('spent', 'منفق')}  ·  ${limit > 0 ? (spent * 100 ~/ limit) : 0}%',
+          '${money(spent)} ${t('spent', 'منفق')}  ·  ${usagePercent(spent, limit)}%',
         ),
         if (limit > 0)
           title('${t('Remaining', 'المتبقي')}  ${money(limit - spent)}', 16)
@@ -413,8 +516,21 @@ class _HomeState extends State<Home> {
               SwitchListTile(
                 title: Text(notifications),
                 value: enabled,
-                onChanged: (v) =>
-                    perform(() => db.update({'notifications': v})),
+                onChanged: (v) => perform(() async {
+                  await db.update({'notifications': v});
+                  if (v && mounted && androidDevice) await requestAlerts();
+                }),
+              ),
+              if (enabled && androidDevice)
+                link(
+                  Icons.notifications_active_outlined,
+                  t('Allow Android alerts', 'السماح بإشعارات أندرويد'),
+                  requestAlerts,
+                ),
+              link(
+                Icons.receipt_long_outlined,
+                t('Automatic Tracking', 'التتبع التلقائي'),
+                tracking,
               ),
               link(Icons.lock_outline, labels[9], () => go(9)),
               link(
@@ -449,6 +565,7 @@ class _HomeState extends State<Home> {
         if (messages.isNotEmpty)
           TextButton(
             onPressed: () async {
+              unawaited(alertCall('dismiss'));
               for (final id in messages.keys.toList()) {
                 await prefs.setInt(keyFor(id), 2);
               }
@@ -634,4 +751,23 @@ class _HomeState extends State<Home> {
       },
     );
   }
+}
+
+String budgetMessage(int spent, int limit) {
+  final percent = usagePercent(spent, limit);
+  return switch (warning(spent, limit)) {
+    1 => t(
+      'You have used $percent% of your monthly budget.',
+      'لقد استهلكت $percent% من ميزانيتك الشهرية.',
+    ),
+    2 => t(
+      'You have reached your monthly budget (100%).',
+      'لقد بلغت ميزانيتك الشهرية (100%).',
+    ),
+    3 => t(
+      'You have exceeded your monthly budget.',
+      'لقد تجاوزت ميزانيتك الشهرية.',
+    ),
+    _ => '',
+  };
 }

@@ -8,6 +8,7 @@ import 'firebase_options.dart';
 import 'core/ui.dart';
 import 'features/auth.dart';
 import 'features/home.dart';
+import 'features/device.dart';
 import 'data/store.dart';
 
 void main() {
@@ -43,6 +44,7 @@ class _StartupState extends State<Startup> {
     final arabic =
         WidgetsBinding.instance.platformDispatcher.locale.languageCode == 'ar';
     return MaterialApp(
+      builder: themedBars,
       debugShowCheckedModeBanner: false,
       theme: theme(false),
       home: Scaffold(
@@ -93,6 +95,7 @@ class _StartupState extends State<Startup> {
           }
           final user = session.data;
           if (user == null || !user.emailVerified) {
+            alertCall('clear');
             return Pocket(Access(user), key: ValueKey(('access', user?.uid)));
           }
           // A change of identity disposes the whole navigator, including dialogs.
@@ -113,6 +116,7 @@ class Pocket extends StatelessWidget {
   Widget build(BuildContext context) => ValueListenableBuilder(
     valueListenable: appearance,
     builder: (_, _, _) => MaterialApp(
+      builder: themedBars,
       debugShowCheckedModeBanner: false,
       title: 'Quick Pocket Expense',
       theme: theme(false),

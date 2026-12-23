@@ -1,9 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
         android:label="Quick Pocket Expense"
         android:name="${applicationName}"
         android:icon="@drawable/qpe_wallet">
+        <receiver android:name=".WeeklyReceiver" android:exported="false"/>
         <activity
             android:name=".MainActivity"
             android:exported="true"

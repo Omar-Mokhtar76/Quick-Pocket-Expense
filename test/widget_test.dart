@@ -7,13 +7,15 @@ void main() {
     expect(parseMoney('1.999'), isNull);
     expect(parseMoney('-1'), isNull);
     expect(money(123456), 'EGP 1,234.56');
-    expect([0, 79, 80, 99, 100, 110].map((n) => warning(n, 100)), [
+    expect([0, 59, 60, 79, 80, 99, 100, 110].map((n) => warning(n, 100)), [
       0,
       0,
       1,
       1,
+      1,
+      1,
       2,
-      2,
+      3,
     ]);
     expect(warning(50, 0), 0);
   });

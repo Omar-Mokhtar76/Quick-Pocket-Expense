@@ -85,10 +85,34 @@ extension Stats on Iterable<Expense> {
   }
 }
 
-int warning(int spent, int limit) => limit <= 0
-    ? 0
-    : spent >= limit
-    ? 2
-    : spent * 5 >= limit * 4
-    ? 1
-    : 0;
+const earlyBudgetPercent = 60;
+
+int warning(int spent, int limit) {
+  if (limit <= 0) return 0;
+  if (spent > limit) return 3;
+  if (spent == limit) return 2;
+  return spent * 100 >= limit * earlyBudgetPercent ? 1 : 0;
+}
+
+// Truncate fractional percentages so the display never rounds up to the next level.
+String usagePercent(int spent, int limit) {
+  if (limit <= 0) return '0';
+  final hundredths = spent * 10000 ~/ limit;
+  final whole = hundredths ~/ 100;
+  final fraction = (hundredths % 100)
+      .toString()
+      .padLeft(2, '0')
+      .replaceFirst(RegExp(r'0+$'), '');
+  return fraction.isEmpty ? '$whole' : '$whole.$fraction';
+}
+
+String budgetKey(DateTime now, int level) {
+  // Keep the old reached flag. Give the new early and exceeded stages their own monthly history.
+  final stage = switch (level) {
+    1 => 'early$earlyBudgetPercent',
+    2 => '2',
+    3 => 'exceeded',
+    _ => 'normal',
+  };
+  return 'budget-${month(now)}-$stage';
+}

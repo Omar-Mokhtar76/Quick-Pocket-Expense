@@ -86,7 +86,7 @@ void main() {
     await tester.enterText(find.byType(TextField).at(1), '80.50');
     await tap(tester, find.byKey(const ValueKey('action-Add Expense')));
     expect(db.items.values.single.amount, 8050);
-    expect(find.textContaining('Budget almost reached'), findsOneWidget);
+    expect(find.textContaining('You have used 80.5%'), findsOneWidget);
     await tap(tester, find.text('History'));
     await tap(tester, find.byIcon(Icons.edit_outlined).first);
     expect(find.text('Tea'), findsOneWidget);
@@ -101,7 +101,10 @@ void main() {
     expect(find.text('EGP 102.75'), findsWidgets);
     await tap(tester, find.byIcon(Icons.home_rounded));
     expect(find.textContaining('EGP -2.75'), findsOneWidget);
-    expect(find.textContaining('Budget reached or exceeded'), findsOneWidget);
+    expect(
+      find.textContaining('You have exceeded your monthly budget'),
+      findsOneWidget,
+    );
     await tester.pumpWidget(const SizedBox.shrink());
     unawaited(db.updates.close());
   });
@@ -120,7 +123,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('No expenses found'), findsOneWidget);
     await tap(tester, find.widgetWithText(ChoiceChip, 'All'));
-    expect(find.widgetWithText(ListTile,'Taxi'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, 'Taxi'), findsOneWidget);
     expect(find.text('EGP 150.00'), findsWidgets);
   });
   testWidgets('account change disposes an open editor and scoped alerts', (

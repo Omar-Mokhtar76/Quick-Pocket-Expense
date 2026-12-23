@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'model.dart';
+import 'entry_tools.dart';
 
 class Store {
   final String uid, email, name;
@@ -37,6 +38,14 @@ class Store {
     ...fields,
     'updatedAt': FieldValue.serverTimestamp(),
   }, SetOptions(merge: true));
+  Future<void> importExpense(Expense expense) async {
+    final ref = expenses.doc(expense.id);
+    await FirebaseFirestore.instance.runTransaction((tx) async {
+      if ((await tx.get(ref)).exists) throw const DuplicateImport();
+      tx.set(ref, expense.data);
+    });
+  }
+
   Future<void> add(Expense expense) async {
     await expenses.doc(expense.id).set(expense.data);
   }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const purple = Color(0xff6a5ae0),
@@ -20,6 +21,25 @@ Future<void> change(String key, bool value) async {
   appearance.value++;
 }
 
+SystemUiOverlayStyle systemBars(bool night) => SystemUiOverlayStyle(
+  statusBarColor: Colors.transparent,
+  statusBarBrightness: night ? Brightness.dark : Brightness.light,
+  statusBarIconBrightness: night ? Brightness.light : Brightness.dark,
+  systemNavigationBarColor: night
+      ? const Color(0xff100e20)
+      : const Color(0xfff7f3ff),
+  systemNavigationBarIconBrightness: night ? Brightness.light : Brightness.dark,
+  systemNavigationBarContrastEnforced: false,
+);
+Widget themedBars(BuildContext context, Widget? child) =>
+    AnnotatedRegion<SystemUiOverlayStyle>(
+      value: systemBars(Theme.of(context).brightness == Brightness.dark),
+      child: ColoredBox(
+        color: Theme.of(context).scaffoldBackgroundColor,
+        child: child!,
+      ),
+    );
+
 ThemeData theme(bool night) {
   final surface = night ? const Color(0xff242039) : Colors.white;
   final scheme =
@@ -37,7 +57,8 @@ ThemeData theme(bool night) {
     scaffoldBackgroundColor: night
         ? const Color(0xff100e20)
         : const Color(0xfff7f3ff),
-    appBarTheme: const AppBarTheme(
+    appBarTheme: AppBarTheme(
+      systemOverlayStyle: systemBars(night),
       centerTitle: true,
       backgroundColor: Colors.transparent,
       scrolledUnderElevation: 0,

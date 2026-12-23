@@ -5,27 +5,141 @@ import '../core/ui.dart';
 import '../data/model.dart';
 import 'reports.dart';
 
+import 'package:flutter/services.dart';
+
+import '../data/entry_tools.dart';
+import 'device.dart';
+
 String dateLabel(DateTime d) => DateFormat.yMMMd(ar ? 'ar' : 'en').format(d);
 
 class Entry extends StatefulWidget {
   final List<String> categories;
   final Future<void> Function(String, int, String, DateTime, String) save;
   final Expense? original;
-  const Entry(this.categories, this.save, {super.key, this.original});
+  final Draft? imported;
+  const Entry(
+    this.categories,
+    this.save, {
+    super.key,
+    this.original,
+    this.imported,
+  });
   @override
   State<Entry> createState() => _EntryState();
 }
 
 class _EntryState extends State<Entry> {
-  String name = '', amount = '', cat = defaults.first, notes = '';
+  String name = '', amount = '', cat = 'Other', notes = '';
   DateTime date = DateTime.now();
   bool busy = false;
+  late bool manual;
+  bool listening = false;
+  String? stateLabel;
+  void changeTitle(String value) {
+    name = value;
+    if (manual) return;
+    final guess = suggest(value, widget.categories);
+    final next = widget.categories.contains(guess)
+        ? guess
+        : widget.categories.first;
+    if (next != cat) setState(() => cat = next);
+  }
+
+  Future<String?> chooseArabic() => showDialog<String>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: const Text('الإدخال الصوتي بالعربية'),
+      content: const Text(
+        'قد ترسل خدمة التعرف على الكلام في أندرويد صوتك عبر الإنترنت لمعالجته. لا تذكر بيانات حساسة. إذا لم تتوفر العربية المصرية، جرّب العربية السعودية أو اكتب يدوياً.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(c),
+          child: const Text('إلغاء'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(c, 'ar-SA'),
+          child: const Text('العربية (السعودية)'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(c, 'ar-EG'),
+          child: const Text('العربية (مصر)'),
+        ),
+      ],
+    ),
+  );
+  Future<void> speak() async {
+    if (listening) return;
+    FocusScope.of(context).unfocus();
+    final locale = ar ? await chooseArabic() : 'en-US';
+    if (!mounted || locale == null) return;
+    setState(() {
+      listening = true;
+      stateLabel = t(
+        'Listening… Use Back to cancel',
+        'جارٍ الاستماع… اضغط رجوع للإلغاء',
+      );
+    });
+    try {
+      final result = await device.invokeMethod<String>('voice', locale);
+      if (!mounted) return;
+      if (result == null || result.trim().isEmpty) {
+        stateLabel = t(
+          'Voice input cancelled',
+          'تم إلغاء الإدخال الصوتي أو لم تتوفر الخدمة. يمكنك تجربة لهجة عربية أخرى.',
+        );
+        return;
+      }
+      setState(() => stateLabel = t('Processing…', 'جارٍ التحليل…'));
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      final draft = spoken(result);
+      if (draft.title.isNotEmpty) {
+        titleInput.text = draft.title.substring(
+          0,
+          draft.title.length.clamp(0, 100),
+        );
+        changeTitle(titleInput.text);
+      }
+      if (draft.amount != null) {
+        amountInput.text = amount = (draft.amount! / 100).toStringAsFixed(2);
+      }
+      stateLabel = t(
+        'Review the title, amount and category before saving.',
+        'راجع العنوان والمبلغ والفئة قبل الحفظ.',
+      );
+    } on PlatformException catch (e) {
+      stateLabel = e.code == 'denied'
+          ? t(
+              'Microphone denied. Allow it in Android settings or type instead.',
+              'تم رفض الميكروفون. فعّله من إعدادات أندرويد أو اكتب يدوياً.',
+            )
+          : t(
+              'Speech unavailable. Type your expense.',
+              'تعذر التعرف على الصوت. جرّب لهجة عربية أخرى أو اكتب المصروف.',
+            );
+    } on MissingPluginException {
+      stateLabel = t('Speech unavailable', 'الإدخال الصوتي غير متاح');
+    } finally {
+      if (mounted) setState(() => listening = false);
+    }
+  }
+
   bool get editing => widget.original != null;
   late final TextEditingController titleInput, amountInput, notesInput;
   @override
   void initState() {
     super.initState();
     final old = widget.original;
+    manual = old != null;
+    if (!widget.categories.contains(cat)) cat = widget.categories.first;
+    final draft = widget.imported;
+    if (draft != null) {
+      name = draft.title;
+      date = draft.date!;
+      amount = (draft.amount! / 100).toStringAsFixed(2);
+      cat = suggest(name, widget.categories);
+    }
     if (old != null) {
       name = old.title;
       amount = (old.amount / 100).toStringAsFixed(2);
@@ -61,8 +175,13 @@ class _EntryState extends State<Entry> {
     }
     setState(() => busy = true);
     try {
-      await widget.save(name.trim(), value, cat, date, notes.trim());
+      await widget.save(name, value, cat, date, notes);
       if (mounted) Navigator.pop(context, true);
+    } on DuplicateImport {
+      if (mounted) {
+        setState(() => busy = false);
+        tell(context, t('This expense already exists', 'المصروف موجود بالفعل'));
+      }
     } catch (_) {
       if (mounted) {
         setState(() => busy = false);
@@ -83,17 +202,25 @@ class _EntryState extends State<Entry> {
         ),
       ),
       body: AbsorbPointer(
-        absorbing: busy,
+        absorbing: busy || listening,
         child: content([
           TextField(
             controller: titleInput,
             maxLength: 100,
-            onChanged: (s) => name = s,
+            onChanged: changeTitle,
             decoration: InputDecoration(
               labelText: t('Expense title', 'اسم المصروف'),
               prefixIcon: const Icon(Icons.edit_outlined),
+              suffixIcon: androidDevice
+                  ? IconButton(
+                      tooltip: t('Voice entry', 'الإدخال الصوتي'),
+                      onPressed: speak,
+                      icon: const Icon(Icons.mic_rounded),
+                    )
+                  : null,
             ),
           ),
+          if (stateLabel != null) Text(stateLabel!, semanticsLabel: stateLabel),
           TextField(
             controller: amountInput,
             textDirection: TextDirection.ltr,
@@ -107,6 +234,7 @@ class _EntryState extends State<Entry> {
           ),
           DropdownButtonFormField<String>(
             isExpanded: true,
+            key: ValueKey(cat),
             initialValue: cat,
             decoration: InputDecoration(labelText: t('Category', 'الفئة')),
             items: [
@@ -127,7 +255,10 @@ class _EntryState extends State<Entry> {
                   ),
                 ),
             ],
-            onChanged: (s) => setState(() => cat = s!),
+            onChanged: (s) => setState(() {
+              manual = true;
+              cat = s!;
+            }),
           ),
           panel(
             ListTile(
@@ -158,7 +289,9 @@ class _EntryState extends State<Entry> {
             ),
           ),
           action(
-            editing
+            widget.imported != null
+                ? t('Confirm import', 'تأكيد الاستيراد')
+                : editing
                 ? t('Save changes', 'حفظ التعديلات')
                 : t('Add Expense', 'إضافة مصروف'),
             busy ? null : submit,
